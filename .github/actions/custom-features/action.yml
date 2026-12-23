@@ -19,16 +19,16 @@ runs:
       run: |
         set -euo pipefail
         cat > /tmp/custom-features.fragment <<'EOF'
-CONFIG_TCP_CONG_ADVANCED=y
-CONFIG_TCP_CONG_BBR3=y
-CONFIG_DEFAULT_TCP_CONG="bbr3"
-CONFIG_SCHED_BORE=y
-CONFIG_MQ_IOSCHED_ADIOS=y
-CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
-CONFIG_HZ_100=n
-CONFIG_HZ_300=y
-CONFIG_HZ=300
-EOF
+        CONFIG_TCP_CONG_ADVANCED=y
+        CONFIG_TCP_CONG_BBR3=y
+        CONFIG_DEFAULT_TCP_CONG="bbr3"
+        CONFIG_SCHED_BORE=y
+        CONFIG_MQ_IOSCHED_ADIOS=y
+        CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
+        CONFIG_HZ_100=n
+        CONFIG_HZ_300=y
+        CONFIG_HZ=300
+        EOF
         python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
           /tmp/custom-features.fragment \
           --dest wild_defconfig.fragment --label custom-features
