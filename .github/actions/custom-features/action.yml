@@ -46,7 +46,7 @@ runs:
           patch -p1 --forward -F3 < "$P/bbrv3-sysctl-add.patch"
           patch -p1 --forward -F3 < "$P/bbrv3-sysctl-fix.patch"
         fi
-        grep -q 'CONFIG_TCP_CONG_BBR3' net/ipv4/Kconfig
+        grep -q 'config TCP_CONG_BBR3' net/ipv4/Kconfig
 
     - name: Apply BORE scheduler (5.10)
       if: inputs.version == 'android12-5.10' && inputs.kernel_version == '5.10'
@@ -109,4 +109,4 @@ runs:
           exit 1
         }
         find . -name '*.orig' -delete
-        grep -q 'CONFIG_MQ_IOSCHED_ADIOS' block/Kconfig.iosched
+        grep -q 'config MQ_IOSCHED_ADIOS' block/Kconfig.iosched
