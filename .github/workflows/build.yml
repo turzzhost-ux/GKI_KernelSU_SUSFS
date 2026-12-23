@@ -409,6 +409,12 @@ jobs:
           commit: ${{ inputs.nomount_commit }}
           kernel_version: ${{ inputs.kernel_version }}
 
+      - name: Apply Custom Backports (BBRv3, BORE, ADIOS, 300Hz)
+        uses: ./.github/actions/custom-features
+        with:
+          version: ${{ inputs.version }}
+          kernel_version: ${{ inputs.kernel_version }}
+
       - name: Apply Kernel Branding
         uses: ./.github/actions/apply-kernel-branding
         with:
