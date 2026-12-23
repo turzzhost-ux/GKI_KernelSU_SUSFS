@@ -1,0 +1,23 @@
+name: Build 5.10.276 LTS (KernelSU-Next dev)
+on:
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Dispatch main.yml
+        run: |
+          gh api --method POST \
+            -H "Accept: application/vnd.github+json" \
+            repos/"$GITHUB_REPOSITORY"/actions/workflows/main.yml/dispatches \
+            -f ref=main \
+            -F "inputs[release_type]=CI" \
+            -F "inputs[kernel_build_version]=5.10.x-android12" \
+            -F "inputs[os_patch_level]=lts" \
+            -F "inputs[root_flavor]=KernelSU-Next" \
+            -F "inputs[commit_mode]=verified" \
+            -F "inputs[page_size]=4k"
