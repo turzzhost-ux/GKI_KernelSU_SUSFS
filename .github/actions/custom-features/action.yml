@@ -1,0 +1,112 @@
+name: 'Apply Custom Backports (BBRv3, BORE, ADIOS, 300Hz)'
+description: 'Applies curated 5.10.276 backports stored in custom_patches/ and their config fragment'
+
+inputs:
+  version:
+    description: 'GKI version (e.g. android12-5.10)'
+    required: true
+  kernel_version:
+    description: 'Kernel series (e.g. 5.10)'
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Append custom feature configs
+      if: inputs.version == 'android12-5.10' && inputs.kernel_version == '5.10'
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        cat > /tmp/custom-features.fragment <<'EOF'
+CONFIG_TCP_CONG_ADVANCED=y
+CONFIG_TCP_CONG_BBR3=y
+CONFIG_DEFAULT_TCP_CONG="bbr3"
+CONFIG_SCHED_BORE=y
+CONFIG_MQ_IOSCHED_ADIOS=y
+CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
+CONFIG_HZ_100=n
+CONFIG_HZ_300=y
+CONFIG_HZ=300
+EOF
+        python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
+          /tmp/custom-features.fragment \
+          --dest wild_defconfig.fragment --label custom-features
+
+    - name: Apply BBRv3 (android12-5.10)
+      if: inputs.version == 'android12-5.10' && inputs.kernel_version == '5.10'
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        P="${{ github.workspace }}/custom_patches"
+        patch -p1 --forward -F3 < "$P/bbrv3-0001-android12-5.10.patch"
+        patch -p1 --forward -F3 < "$P/bbrv3-0003-ctx-5.10-6.6.patch"
+        if ! grep -qF 'int proc_dou8vec_minmax(' ./include/linux/sysctl.h; then
+          patch -p1 --forward -F3 < "$P/bbrv3-sysctl-add.patch"
+          patch -p1 --forward -F3 < "$P/bbrv3-sysctl-fix.patch"
+        fi
+        grep -q 'CONFIG_TCP_CONG_BBR3' net/ipv4/Kconfig
+
+    - name: Apply BORE scheduler (5.10)
+      if: inputs.version == 'android12-5.10' && inputs.kernel_version == '5.10'
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        P="${{ github.workspace }}/custom_patches"
+        if grep -q 'CONFIG_SCHED_BORE' kernel/sched/sched.h 2>/dev/null; then
+          echo "BORE already present"
+          exit 0
+        fi
+        sed -i 's/750000ULL/700000ULL/g; s/0\.75 msec/0.70 msec/g' kernel/sched/fair.c
+        patch -p1 --ignore-whitespace --forward -F3 < "$P/bore_5.10.patch"
+        left="$(find . -name '*.rej' | sort)"
+        if [ -n "$left" ]; then echo "BORE rejects: $left"; exit 1; fi
+        find . -name '*.orig' -delete
+        FAIRC="kernel/sched/fair.c"
+        n=$(grep -c 'util_est_dequeue(&rq->cfs, p);' "$FAIRC")
+        [ "$n" = "1" ] || { echo "dequeue anchor not unique ($n)"; exit 1; }
+        if ! awk '/util_est_dequeue\(&rq->cfs, p\);/{getline; if ($0 ~ /^#ifdef CONFIG_SCHED_BORE/) f=1} END{exit !f}' "$FAIRC"; then
+          awk '
+          /util_est_dequeue\(&rq->cfs, p\);/ && !ins {
+            print
+            print "#ifdef CONFIG_SCHED_BORE"
+            print "\tif (task_sleep) {"
+            print "\t\tcfs_rq = cfs_rq_of(se);"
+            print "\t\tif (cfs_rq->curr == se)"
+            print "\t\t\tupdate_curr(cfs_rq);"
+            print "\t\trestart_burst(se);"
+            print "\t}"
+            print "#endif // CONFIG_SCHED_BORE"
+            ins=1; next
+          }
+          {print}' "$FAIRC" > "$FAIRC.new" && mv "$FAIRC.new" "$FAIRC"
+        fi
+        awk '/util_est_dequeue\(&rq->cfs, p\);/{getline; if ($0 ~ /^#ifdef CONFIG_SCHED_BORE/) f=1} END{exit !f}' "$FAIRC"
+        awk -v pat='restart_burst(se);' '
+          { line=$0; sub(/\/\/.*/,"",line)
+            if (!f && index($0,pat)>0) { f=1
+              if (d<=0) { printf("BORE dequeue block at brace depth %d, line %d\n",d,NR); bad=1 }
+              else printf("BORE dequeue block verified inside function, line %d (depth %d)\n",NR,d) }
+            o=gsub(/\{/,"{",line); c=gsub(/\}/,"}",line); d+=o-c }
+          END{ if(!f){print "BORE dequeue block not found"; exit 1} exit bad?1:0 }' "$FAIRC"
+        grep -nE '^(u8|bool)[[:space:]]+__read_mostly[[:space:]]+sched_bore[[:space:]]*=[[:space:]]*1;' "$FAIRC"
+
+    - name: Apply ADIOS I/O scheduler (5.10)
+      if: inputs.version == 'android12-5.10' && inputs.kernel_version == '5.10'
+      shell: bash
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        set -euo pipefail
+        P="${{ github.workspace }}/custom_patches"
+        if [ -f "block/adios.c" ]; then
+          echo "ADIOS already present"
+          exit 0
+        fi
+        patch -p1 --ignore-whitespace --forward -F3 < "$P/adios_ioscheduler_5.10.patch" || {
+          find . -name '*.rej' -exec echo "=== {} ===" \; -exec cat {} \;
+          exit 1
+        }
+        find . -name '*.orig' -delete
+        grep -q 'CONFIG_MQ_IOSCHED_ADIOS' block/Kconfig.iosched
